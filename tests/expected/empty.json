@@ -1,0 +1,4 @@
+{
+    "tool": "qd-php-audit",
+    "path": "tests/fixtures/empty"
+}
