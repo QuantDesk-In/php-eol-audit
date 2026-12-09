@@ -1,4 +1,5 @@
 {
     "tool": "qd-php-audit",
-    "path": "tests/fixtures/empty"
+    "path": "tests/fixtures/empty",
+    "wordpress": null
 }

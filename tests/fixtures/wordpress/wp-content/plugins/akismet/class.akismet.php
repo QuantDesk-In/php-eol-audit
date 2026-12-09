@@ -1,0 +1,2 @@
+<?php
+// helper, no header

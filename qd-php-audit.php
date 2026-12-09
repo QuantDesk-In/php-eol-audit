@@ -2,10 +2,12 @@
 /**
  * qd-php-audit: a read-only PHP audit for one site.
  *
- * Prints the PHP version and the date its security fixes end, and the loaded extensions.
- * It reads files only. It writes nothing and makes no network calls.
+ * Prints the PHP version and the date its security fixes end, the loaded extensions, and for a
+ * WordPress site its version, plugins and themes. It reads files only. It writes nothing and
+ * makes no network calls.
  *
  *   php qd-php-audit.php [path-to-site] [--json]
+ *   wp --require=qd-php-audit.php qd-audit [--json]     (also shows which plugins are active)
  *
  * Written in PHP 7.0 syntax so it runs on the old servers it is meant for.
  * MIT licence, Quantdesk Private Limited. https://github.com/QuantDesk-In/php-eol-audit
@@ -42,12 +44,79 @@ function qd_php_info($today)
     );
 }
 
-function qd_audit($path)
+// "Plugin Name: x" style headers from the first 8 KB of a file, like WordPress reads them.
+function qd_headers($file, $fields)
+{
+    $head = (string) @file_get_contents($file, false, null, 0, 8192);
+    $out = array();
+    foreach ($fields as $key => $label) {
+        $out[$key] = preg_match('/^[ \t\/*#@]*' . preg_quote($label, '/') . ':(.*)$/mi', $head, $m) ? trim($m[1]) : null;
+        if ($out[$key] === '') {
+            $out[$key] = null;
+        }
+    }
+    return $out;
+}
+
+// $active: list of active plugin files ("akismet/akismet.php"), or null when we can't know.
+function qd_wordpress($root, $active)
+{
+    $version_file = $root . '/wp-includes/version.php';
+    if (!is_file($version_file)) {
+        return null;
+    }
+    $src = (string) file_get_contents($version_file);
+    $wp = preg_match('/\$wp_version\s*=\s*[\'"]([^\'"]+)[\'"]/', $src, $m) ? $m[1] : null;
+    $content = $root . '/wp-content';
+
+    $plugins = array();
+    $dir = $content . '/plugins';
+    $entries = is_dir($dir) ? scandir($dir) : array();
+    foreach ($entries as $e) {
+        if ($e[0] === '.') {
+            continue;
+        }
+        $files = is_dir("$dir/$e") ? glob("$dir/$e/*.php") : (substr($e, -4) === '.php' ? array("$dir/$e") : array());
+        sort($files);
+        foreach ($files as $f) {
+            $h = qd_headers($f, array('name' => 'Plugin Name', 'version' => 'Version', 'requires_php' => 'Requires PHP'));
+            if ($h['name'] === null) {
+                continue;
+            }
+            $rel = substr($f, strlen($dir) + 1);
+            $plugins[] = array(
+                'slug' => is_dir("$dir/$e") ? $e : basename($e, '.php'),
+                'name' => $h['name'],
+                'version' => $h['version'],
+                'requires_php' => $h['requires_php'],
+                'active' => $active === null ? null : in_array($rel, $active, true),
+            );
+            break;
+        }
+    }
+
+    $themes = array();
+    $dir = $content . '/themes';
+    $entries = is_dir($dir) ? scandir($dir) : array();
+    foreach ($entries as $e) {
+        if ($e[0] === '.' || !is_file("$dir/$e/style.css")) {
+            continue;
+        }
+        $h = qd_headers("$dir/$e/style.css", array('name' => 'Theme Name', 'version' => 'Version', 'requires_php' => 'Requires PHP'));
+        if ($h['name'] !== null) {
+            $themes[] = array('slug' => $e, 'name' => $h['name'], 'version' => $h['version'], 'requires_php' => $h['requires_php']);
+        }
+    }
+    return array('version' => $wp, 'plugins' => $plugins, 'themes' => $themes);
+}
+
+function qd_audit($path, $active = null)
 {
     return array(
         'tool' => 'qd-php-audit',
         'path' => $path,
         'php' => qd_php_info(date('Y-m-d')),
+        'wordpress' => qd_wordpress($path, $active),
     );
 }
 
@@ -63,6 +132,21 @@ function qd_text($r)
             . ' (' . $p['eol_source'] . ', checked ' . $p['eol_checked_on'] . ')';
     }
     $out[] = '  Extensions: ' . implode(', ', $p['extensions']);
+    $wp = $r['wordpress'];
+    if ($wp !== null) {
+        $out[] = '';
+        $out[] = 'WordPress ' . ($wp['version'] === null ? '(version not found)' : $wp['version']);
+        $out[] = '  Plugins (' . count($wp['plugins']) . '):';
+        foreach ($wp['plugins'] as $pl) {
+            $state = $pl['active'] === null ? '' : ($pl['active'] ? '  active' : '  inactive');
+            $req = $pl['requires_php'] === null ? '' : '  requires PHP ' . $pl['requires_php'] . '+';
+            $out[] = '    ' . $pl['slug'] . ' ' . ($pl['version'] === null ? '?' : $pl['version']) . $state . $req;
+        }
+        $out[] = '  Themes (' . count($wp['themes']) . '):';
+        foreach ($wp['themes'] as $t) {
+            $out[] = '    ' . $t['slug'] . ' ' . ($t['version'] === null ? '?' : $t['version']);
+        }
+    }
     return implode("\n", $out) . "\n";
 }
 
@@ -90,6 +174,11 @@ function qd_main($argv)
     return 0;
 }
 
-if (PHP_SAPI === 'cli' && isset($argv) && realpath($argv[0]) === __FILE__) {
+if (defined('WP_CLI') && WP_CLI && class_exists('WP_CLI')) {
+    WP_CLI::add_command('qd-audit', function ($args, $assoc) {
+        $r = qd_audit(rtrim(ABSPATH, '/'), (array) get_option('active_plugins', array()));
+        WP_CLI::line(isset($assoc['json']) ? json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) : rtrim(qd_text($r)));
+    });
+} elseif (PHP_SAPI === 'cli' && isset($argv) && realpath($argv[0]) === __FILE__) {
     exit(qd_main($argv));
 }

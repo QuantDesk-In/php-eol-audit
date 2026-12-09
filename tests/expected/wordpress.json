@@ -1,0 +1,38 @@
+{
+    "tool": "qd-php-audit",
+    "path": "tests/fixtures/wordpress",
+    "wordpress": {
+        "version": "6.4.3",
+        "plugins": [
+            {
+                "slug": "akismet",
+                "name": "Akismet Anti-spam: Spam Protection",
+                "version": "5.3.1",
+                "requires_php": "7.2",
+                "active": null
+            },
+            {
+                "slug": "hello",
+                "name": "Hello Dolly",
+                "version": "1.7.2",
+                "requires_php": null,
+                "active": null
+            },
+            {
+                "slug": "old-slider",
+                "name": "Old Slider",
+                "version": "1.0",
+                "requires_php": null,
+                "active": null
+            }
+        ],
+        "themes": [
+            {
+                "slug": "twentytwentyfour",
+                "name": "Twenty Twenty-Four",
+                "version": "1.0",
+                "requires_php": "7.0"
+            }
+        ]
+    }
+}
