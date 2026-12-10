@@ -7,8 +7,8 @@ jobs:
       fail-fast: false
       matrix:
         php: ["7.0", "7.4", "8.0", "8.2", "8.4", "8.5"]
-    container: php:${{ matrix.php }}-cli
     steps:
       - uses: actions/checkout@v4
-      - run: php -l qd-php-audit.php
-      - run: tests/run.sh
+      # PHP runs in the official image through docker run, not as the job container: actions
+      # inject a Node that needs glibc 2.25+, and php:7.0 is built on Debian stretch (2.24).
+      - run: docker run --rm -v "$PWD":/app -w /app php:${{ matrix.php }}-cli sh -c 'php -l qd-php-audit.php && tests/run.sh'
