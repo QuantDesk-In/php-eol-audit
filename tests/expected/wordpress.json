@@ -34,5 +34,6 @@
                 "requires_php": "7.0"
             }
         ]
-    }
+    },
+    "composer": null
 }

@@ -1,0 +1,25 @@
+{
+    "tool": "qd-php-audit",
+    "path": "tests/fixtures/laravel",
+    "wordpress": null,
+    "composer": {
+        "requires_php": "^8.1",
+        "packages": [
+            {
+                "name": "laravel/framework",
+                "version": "v10.48.4",
+                "requires_php": "^8.1"
+            },
+            {
+                "name": "symfony/console",
+                "version": "v6.4.4",
+                "requires_php": ">=8.1"
+            },
+            {
+                "name": "symfony/http-kernel",
+                "version": "v6.4.4",
+                "requires_php": ">=8.1"
+            }
+        ]
+    }
+}

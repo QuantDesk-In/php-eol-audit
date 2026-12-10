@@ -3,7 +3,8 @@
  * qd-php-audit: a read-only PHP audit for one site.
  *
  * Prints the PHP version and the date its security fixes end, the loaded extensions, and for a
- * WordPress site its version, plugins and themes. It reads files only. It writes nothing and
+ * WordPress site its version, plugins and themes, and a composer.lock summary (Laravel, Symfony,
+ * Magento and the PHP versions they require). It reads files only. It writes nothing and
  * makes no network calls.
  *
  *   php qd-php-audit.php [path-to-site] [--json]
@@ -110,6 +111,35 @@ function qd_wordpress($root, $active)
     return array('version' => $wp, 'plugins' => $plugins, 'themes' => $themes);
 }
 
+// Framework packages from composer.lock, with the PHP constraint each one declares.
+function qd_composer($root)
+{
+    $file = $root . '/composer.lock';
+    if (!is_file($file)) {
+        return null;
+    }
+    $lock = json_decode((string) file_get_contents($file), true);
+    if (!is_array($lock)) {
+        return array('error' => 'composer.lock could not be read as JSON');
+    }
+    $out = array();
+    $all = array_merge(isset($lock['packages']) ? $lock['packages'] : array(),
+        isset($lock['packages-dev']) ? $lock['packages-dev'] : array());
+    foreach ($all as $p) {
+        $name = isset($p['name']) ? $p['name'] : '';
+        if ($name === 'laravel/framework' || strpos($name, 'symfony/') === 0 || strpos($name, 'magento/') === 0) {
+            $out[] = array(
+                'name' => $name,
+                'version' => isset($p['version']) ? $p['version'] : null,
+                'requires_php' => isset($p['require']['php']) ? $p['require']['php'] : null,
+            );
+        }
+    }
+    usort($out, function ($a, $b) { return strcmp($a['name'], $b['name']); });
+    $platform = isset($lock['platform']['php']) ? $lock['platform']['php'] : null;
+    return array('requires_php' => $platform, 'packages' => $out);
+}
+
 function qd_audit($path, $active = null)
 {
     return array(
@@ -117,6 +147,7 @@ function qd_audit($path, $active = null)
         'path' => $path,
         'php' => qd_php_info(date('Y-m-d')),
         'wordpress' => qd_wordpress($path, $active),
+        'composer' => qd_composer($path),
     );
 }
 
@@ -145,6 +176,21 @@ function qd_text($r)
         $out[] = '  Themes (' . count($wp['themes']) . '):';
         foreach ($wp['themes'] as $t) {
             $out[] = '    ' . $t['slug'] . ' ' . ($t['version'] === null ? '?' : $t['version']);
+        }
+    }
+    $c = $r['composer'];
+    if ($c !== null) {
+        $out[] = '';
+        if (isset($c['error'])) {
+            $out[] = 'composer.lock: ' . $c['error'];
+        } else {
+            $out[] = 'composer.lock' . ($c['requires_php'] === null ? '' : ' (project requires PHP ' . $c['requires_php'] . ')');
+            foreach ($c['packages'] as $p) {
+                $out[] = '    ' . $p['name'] . ' ' . $p['version'] . ($p['requires_php'] === null ? '' : '  requires PHP ' . $p['requires_php']);
+            }
+            if (!$c['packages']) {
+                $out[] = '    no Laravel, Symfony or Magento packages';
+            }
         }
     }
     return implode("\n", $out) . "\n";
